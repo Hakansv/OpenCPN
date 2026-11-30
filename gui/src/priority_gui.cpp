@@ -44,6 +44,7 @@
 #include "priority_gui.h"
 
 #include "model/comm_bridge.h"
+#include "ocpn_frame.h"
 #include "ocpn_plugin.h"
 
 class PriorityEntry : public wxTreeItemData {
@@ -96,14 +97,17 @@ PriorityDlg::PriorityDlg(wxWindow* parent)
 
   btnEntrySizer->Add(btnMoveUp, 0, wxALL, 5);
   btnEntrySizer->Add(btnMoveDown, 0, wxALL, 5);
-
   btnEntrySizer->AddSpacer(15);
 
   btnRefresh = new wxButton(this, wxID_ANY, _("Refresh"));
   btnClear = new wxButton(this, wxID_ANY, _("Clear All"));
+  btnHelp = new wxToggleButton(this, wxID_ANY, _("Toggle Help"));
+  //, wxDefaultPosition, wxDefaultSize), wxBU_LEFT);
 
   btnEntrySizer->Add(btnRefresh, 0, wxALL, 5);
   btnEntrySizer->Add(btnClear, 0, wxALL, 5);
+  btnEntrySizer->AddSpacer(15);
+  btnEntrySizer->Add(btnHelp, 0, wxALL | wxEXPAND, 5);
 
   wxStdDialogButtonSizer* btnSizer = new wxStdDialogButtonSizer();
   wxButton* btnOK = new wxButton(this, wxID_OK);
@@ -129,6 +133,9 @@ PriorityDlg::PriorityDlg(wxWindow* parent)
                     wxCommandEventHandler(PriorityDlg::OnClearClick), NULL,
                     this);
 
+  btnHelp->Connect(wxEVT_TOGGLEBUTTON,
+                   wxCommandEventHandler(PriorityDlg::OnHelpClick), NULL, this);
+
   m_prioTree->Connect(wxEVT_TREE_SEL_CHANGED,
                       wxCommandEventHandler(PriorityDlg::OnItemSelected), NULL,
                       this);
@@ -153,6 +160,17 @@ PriorityDlg::PriorityDlg(wxWindow* parent)
 
   Layout();
 #ifdef __ANDROID__
+  // For small devices (e.g. Android phone)...
+  //  Only add the Help dialog if the device (gFrame) is
+  //  large enough to contain and handle it reasonably
+  wxFont* dFont = GetOCPNScaledFont_PlugIn(_("Dialog"));
+  int fwidth;
+  int fheight;
+  gFrame->GetTextExtent("W", &fwidth, &fheight, NULL, NULL, dFont);
+  auto frame_size = gFrame->GetSize();
+  if ((frame_size.x < fwidth * 60) && (frame_size.y < fheight * 18))
+    btnHelp->Hide();
+
   wxSize max_size =
       wxSize(top_frame->GetSize().x, top_frame->GetSize().y * 7 / 10);
   SetSize(max_size);
@@ -482,4 +500,52 @@ void PriorityDlg::AdjustCOGSOGPriority() {
 
   // Update the maps with the new cog/sog priority string
   m_map[1] = proposed_cogsog_prio.ToStdString();
+}
+
+void PriorityDlg::OnHelpClick(wxCommandEvent& event) {
+  if (event.GetInt() == 1) {
+
+    static const std::string prioInfo = _(
+        R"---(Change the priority order if multiple sources are received and thus listed.
+
+Always start by setting the priority for position sources.
+The position source is also primarily used for speed and course (SOG COG).
+Select the desired source and move it up to the top position with the button: Move Up.
+The top source is always first in the order of priority.
+Moving a source further down the list will have the opposite effect.
+If the top position source disappears, the next one on the list
+is instead used until the first returns.
+Used source is highlighted in bold.
+
+Once position priority is set, study the other priority types.They can be
+changed individually if desired.
+
+Heading priority is not adjusted automatically when position priority is set.
+If there are several available, you should move up the most reliable source.
+
+"Refresh" update the list if changed instantly.
+"Clear All" will empty the list. A "Refresh" or a dialog close-open
+ will update it again.)---");
+    m_helpDialog = new wxDialog(this, wxID_ANY, _("Configuring Priorities"));
+    m_helpDialog->Bind(wxEVT_CLOSE_WINDOW, &PriorityDlg::OnHelpClose, this);
+    auto sizerHelp = new wxBoxSizer(wxVERTICAL);
+    auto labelHelp = new wxStaticText(m_helpDialog, wxID_ANY, "");
+    labelHelp->SetLabel(prioInfo);
+    labelHelp->Wrap(500);
+    sizerHelp->Add(labelHelp, 1, wxALIGN_TOP | wxALL | wxEXPAND, 5);
+    m_helpDialog->SetSizer(sizerHelp);
+    m_helpDialog->Fit();
+    m_helpDialog->Layout();
+    m_helpDialog->DoLayoutAdaptation();
+    m_helpDialog->Show();
+  } else {
+    if (m_helpDialog) {
+      m_helpDialog->Close();
+    }
+  }
+}
+
+void PriorityDlg::OnHelpClose(wxCloseEvent& event) {
+  btnHelp->SetValue(0);
+  event.Skip();
 }

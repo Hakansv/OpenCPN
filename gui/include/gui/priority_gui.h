@@ -28,6 +28,7 @@
 #include <vector>
 
 #include <wx/button.h>
+#include <wx/tglbtn.h>
 #include <wx/checkbox.h>
 #include <wx/dialog.h>
 #include <wx/event.h>
@@ -49,6 +50,8 @@ private:
   void OnMoveDownClick(wxCommandEvent &event);
   void OnRefreshClick(wxCommandEvent &event);
   void OnClearClick(wxCommandEvent &event);
+  void OnHelpClick(wxCommandEvent &event);
+  void OnHelpClose(wxCloseEvent &event);
   void OnItemSelected(wxCommandEvent &event);
 
   void ProcessMove(wxTreeItemId, int dir);
@@ -61,6 +64,8 @@ private:
 
   wxButton *btnMoveUp, *btnMoveDown;
   wxButton *btnRefresh, *btnClear;
+  wxToggleButton *btnHelp;
+  wxDialog *m_helpDialog;
   wxTreeCtrl *m_prioTree;
   std::vector<std::string> m_map;
 
