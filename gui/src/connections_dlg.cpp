@@ -702,6 +702,9 @@ private:
   public:
     explicit PrioritiesBtn(wxWindow* parent)
         : wxButton(parent, wxID_ANY, _("Adjust Nav data priorities...")) {
+      this->SetToolTip(
+          ("..if multiple sources transmit the same type of data, such as "
+           "position."));
       Bind(wxEVT_COMMAND_BUTTON_CLICKED, [&](wxCommandEvent&) {
         PriorityDlg dialog(this->GetParent());
         dialog.ShowModal();
