@@ -55,7 +55,7 @@
 #define _(s) wxGetTranslation((s)).ToStdString()
 #endif
 
-namespace conn_edit {
+using conn_edit::Reloadable;
 
 static const std::string kAddressDefaultHelp =
     _("Enter IP address or hostname");
@@ -91,33 +91,7 @@ const std::vector<std::string> kAdvancedNetViews = {
     kGpsdClient,     kSignalkClient,   kTcpServer,
     kUdpInputOutput, kMulticastClient, kMulticastServer};
 
-void LoadSerialPorts(wxComboBox* box) {
-  /** Sort all links to same device as equals. */
-  class PortSorter {
-  private:
-    [[nodiscard]] static std::string GetKey(const std::string& s) {
-      if (s.find("->") == std::string::npos) return s;
-      return ocpn::trim(ocpn::split(s, "->")[1]) + " link";
-    }
-
-  public:
-    bool operator()(const std::string& lhs, const std::string& rhs) const {
-      return GetKey(lhs) < GetKey(rhs);
-    }
-  } port_sorter;
-
-  std::set<std::string, PortSorter> sorted_ports(port_sorter);
-  std::unique_ptr<wxArrayString> ports(EnumerateSerialPorts());
-  for (size_t i = 0; i < ports->GetCount(); i++)
-    sorted_ports.insert((*ports)[i].ToStdString());
-
-  auto value = box->GetValue();
-  box->Clear();
-  for (auto& p : sorted_ports) box->Append(p);
-  if (!value.empty()) box->SetValue(value);
-}
-
-bool CheckPort(wxWindow* parent, const TextCtrlWithHelp& ctrl) {
+static bool CheckPort(wxWindow* parent, const TextCtrlWithHelp& ctrl) {
   if (ctrl.IsPristine() || ctrl.GetValue().empty()) {
     auto dlg = wxMessageDialog(parent, _("Required field port is missing"),
                                _("OpenCPN error"), wxOK | wxICON_ERROR);
@@ -145,7 +119,7 @@ operating system and should normally not be used by OpenCPN)");
   return true;
 }
 
-bool CheckAddress(wxWindow* parent, const TextCtrlWithHelp& ctrl) {
+static bool CheckAddress(wxWindow* parent, const TextCtrlWithHelp& ctrl) {
   if (ctrl.IsPristine() || ctrl.GetValue().empty()) {
     auto dlg = wxMessageDialog(parent, _("Required field address is missing"),
                                _("OpenCPN error"), wxOK | wxICON_ERROR);
@@ -157,7 +131,7 @@ bool CheckAddress(wxWindow* parent, const TextCtrlWithHelp& ctrl) {
   return true;
 }
 
-bool IsAddressMultiCast(const wxString& ip) {
+static bool IsAddressMultiCast(const wxString& ip) {
   wxArrayString bytes = wxSplit(ip, '.');
   if (bytes.size() != 4) {
     return false;
@@ -178,7 +152,8 @@ static wxString StringArrayToString(const wxArrayString& arr) {
   return ret;
 }
 
-class ProtocolChoiceImpl : public ProtocolChoice {
+namespace {
+class ProtocolChoiceImpl : public conn_edit::ProtocolChoice {
   friend ProtocolChoice* ProtocolChoice::Create(wxWindow*, ConnectionParams&,
                                                 std::function<void()>);
 
@@ -194,8 +169,18 @@ public:
       case PROTO_NMEA2000:
         SetSelection(1);
         break;
+      case PROTO_SIGNALK:
+        Clear();
+        Append("SignalK");
+        SetSelection(0);
+        break;
+      case PROTO_GPSD:
+        Clear();
+        Append("Gpsd");
+        SetSelection(0);
+        break;
       default:
-        assert(false && "Illegal SignalK protocol");
+        assert(false && "Illegal data  protocol");
         break;
     }
     Enable();
@@ -232,13 +217,7 @@ private:
   }
 };  // ProtocolChoiceImpl
 
-ProtocolChoice* ProtocolChoice::Create(wxWindow* parent,
-                                       ConnectionParams& params,
-                                       std::function<void()> on_change) {
-  return new ProtocolChoiceImpl(parent, params, std::move(on_change));
-}
-
-class PortTextCtrlImpl : public PortTextCtrl {
+class PortTextCtrlImpl : public conn_edit::PortTextCtrl {
   friend PortTextCtrl* PortTextCtrl::Create(wxWindow*, ConnectionParams&);
 
 public:
@@ -279,15 +258,11 @@ private:
   }
 };  // PortTextCtrlImpl
 
-PortTextCtrl* PortTextCtrl::Create(wxWindow* parent, ConnectionParams& params) {
-  return new PortTextCtrlImpl(parent, params);
-}
-
-class InputOutputPanelImpl : public InputOutputPanel {
+class InputOutputPanelImpl : public conn_edit::InputOutputPanel {
   friend InputOutputPanel* InputOutputPanel::Create(wxWindow*,
                                                     ConnectionParams&);
 
-  class InputCheckBox : public wxCheckBox, public Reloadable<wxCheckBox> {
+  class InputCheckBox : public wxCheckBox, public Reloadable {
   public:
     InputCheckBox(wxWindow* parent, ConnectionParams& params,
                   std::function<void()> on_change)
@@ -310,7 +285,7 @@ class InputOutputPanelImpl : public InputOutputPanel {
     std::function<void()> m_on_change;
   };
 
-  class OutputCheckBox : public wxCheckBox, public Reloadable<wxCheckBox> {
+  class OutputCheckBox : public wxCheckBox, public Reloadable {
   public:
     OutputCheckBox(wxWindow* parent, ConnectionParams& params,
                    std::function<void()> on_change)
@@ -385,21 +360,16 @@ private:
   }
 };  //  InputOutputPanelImpl
 
-InputOutputPanel* InputOutputPanel::Create(wxWindow* parent,
-                                           ConnectionParams& params) {
-  return new InputOutputPanelImpl(parent, params);
-}
-
-/** Configure input filters: accept or ignore list of sentences. */
-class FilterConfigPanelImpl : public FilterConfigPanel {
+/** Configure input and output filters: accept or ignore list of sentences. */
+class FilterConfigPanelImpl : public conn_edit::FilterConfigPanel {
   friend FilterConfigPanel* FilterConfigPanel::Create(wxWindow*,
                                                       ConnectionParams&);
 
   /** Accept/ignore buttons and  filtered sentences container. */
-  class Statbox : public wxStaticBoxSizer {
+  class Filterbox : public wxStaticBoxSizer {
   public:
-    Statbox(wxWindow* parent, ListType& type, wxArrayString& list,
-            const std::string& label)
+    Filterbox(wxWindow* parent, ListType& type, wxArrayString& list,
+              const std::string& label)
         : wxStaticBoxSizer(wxVERTICAL, parent, label),
           m_parent(parent),
           m_type(type),
@@ -430,7 +400,7 @@ class FilterConfigPanelImpl : public FilterConfigPanel {
       Add(vbox);
       wxSizer::Layout();
 
-      Statbox::Reload();
+      Filterbox::Reload();
       m_ignore_btn->Bind(wxEVT_RADIOBUTTON,
                          [&](wxCommandEvent& e) { OnDirectionChange(e); });
       m_accept_btn->Bind(wxEVT_RADIOBUTTON,
@@ -490,29 +460,24 @@ protected:
     auto* vbox = new wxBoxSizer(wxVERTICAL);
     auto flags = wxSizerFlags().Border();
     m_input_filter =
-        new Statbox(this, m_params.input_sentence_list_type,
-                    m_params.input_sentence_list, _("Input filtering"));
+        new Filterbox(this, m_params.input_sentence_list_type,
+                      m_params.input_sentence_list, _("Input filtering"));
     vbox->Add(m_input_filter, flags);
     m_output_filter =
-        new Statbox(this, m_params.output_sentence_list_type,
-                    m_params.output_sentence_list, _("Output filtering"));
+        new Filterbox(this, m_params.output_sentence_list_type,
+                      m_params.output_sentence_list, _("Output filtering"));
     vbox->Add(m_output_filter, flags);
     SetSizer(vbox);
     wxWindowBase::Layout();
   }
 
 private:
-  Statbox* m_input_filter;
-  Statbox* m_output_filter;
+  Filterbox* m_input_filter;
+  Filterbox* m_output_filter;
   ConnectionParams& m_params;
 };  // FilterConfigPanelImpl
 
-FilterConfigPanel* FilterConfigPanel::Create(wxWindow* parent,
-                                             ConnectionParams& params) {
-  return new FilterConfigPanelImpl(parent, params);
-}
-
-class PortComboImpl : public PortCombo {
+class PortComboImpl : public conn_edit::PortCombo {
   friend PortCombo* PortCombo::Create(wxWindow*, wxString&);
 
 public:
@@ -528,9 +493,8 @@ protected:
       m_port = pos == std::string::npos ? value : value.substr(0, pos);
       e.Skip();
     });
-    m_device_list_listener.Init(
-        SystemEvents::GetInstance().evt_dev_change,
-        [&](ObservedEvt&) { conn_edit::LoadSerialPorts(this); });
+    m_device_list_listener.Init(SystemEvents::GetInstance().evt_dev_change,
+                                [&](ObservedEvt&) { LoadSerialPorts(); });
   }
 
 private:
@@ -569,11 +533,7 @@ private:
   }
 };  // PortComboImpl
 
-PortCombo* PortCombo::Create(wxWindow* parent, wxString& port) {
-  return new PortComboImpl(parent, port);
-}
-
-class NetConfigPanelImpl : public NetConfigPanel {
+class NetConfigPanelImpl : public conn_edit::NetConfigPanel {
   friend NetConfigPanel* NetConfigPanel::Create(wxWindow*, ConnectionParams&);
 
   class ExpertModeCheckBox : public wxCheckBox {
@@ -601,8 +561,7 @@ class NetConfigPanelImpl : public NetConfigPanel {
   };
 
   /** Network address text entry. */
-  class AddressTextCtrl : public TextCtrlWithHelp,
-                          public Reloadable<TextCtrlWithHelp> {
+  class AddressTextCtrl : public TextCtrlWithHelp, public Reloadable {
   public:
     AddressTextCtrl(wxWindow* parent, ConnectionParams& params)
         : TextCtrlWithHelp(parent,
@@ -649,7 +608,7 @@ class NetConfigPanelImpl : public NetConfigPanel {
   };
 
   /** User comments text entry. */
-  class CommentTextCtrl : public wxTextCtrl, public Reloadable<wxTextCtrl> {
+  class CommentTextCtrl : public wxTextCtrl, public Reloadable {
   public:
     CommentTextCtrl(wxWindow* parent, ConnectionParams& params)
         : wxTextCtrl(parent, wxID_ANY), m_params(params) {
@@ -670,7 +629,7 @@ class NetConfigPanelImpl : public NetConfigPanel {
   class NetGrid : public wxFlexGridSizer {
   public:
     NetGrid(wxWindow* parent, ConnectionParams& params,
-            InputOutputPanel* in_out_panel,
+            conn_edit::InputOutputPanel* in_out_panel,
             std::function<void(DataProtocol)> on_protocol_change)
         : wxFlexGridSizer(2),
           m_parent(parent),
@@ -698,15 +657,17 @@ class NetConfigPanelImpl : public NetConfigPanel {
 
       m_connection_type_label =
           new wxStaticText(parent, wxID_ANY, _("Connection type"));
-      m_connection_type_choice =
-          new ConnectionTypeChoice(parent, [&] { OnConnectionTypeChange(); });
+      m_connection_type_choice = new ConnectionTypeChoice(parent, [&] {
+        OnConnectionTypeChange();
+        m_on_protocol_change(m_params.data_protocol);
+      });
       Add(m_connection_type_label, label_flags);
       Add(m_connection_type_choice, flags);
 
       m_protocol_label = new wxStaticText(parent, wxID_ANY, _("Data Protocol"));
-      m_protocol_choice = ProtocolChoice::Create(parent, m_params, [&] {
-        m_on_protocol_change(m_params.data_protocol);
-      });
+      m_protocol_choice = conn_edit::ProtocolChoice::Create(
+          parent, m_params,
+          [&] { m_on_protocol_change(m_params.data_protocol); });
       Add(m_protocol_label, label_flags);
       Add(m_protocol_choice, flags);
 
@@ -729,7 +690,8 @@ class NetConfigPanelImpl : public NetConfigPanel {
       Add(m_comment_label, label_flags);
       Add(m_comment_textctrl, wxSizerFlags(1).Expand().Border());
       OnExpertModeChange();
-      ConfigureControlsForView(kTcpDevice);
+      std::string view = NetViewByConnection(&params);
+      ConfigureControlsForView(view);
       wxSizer::Layout();
     }
 
@@ -765,18 +727,18 @@ class NetConfigPanelImpl : public NetConfigPanel {
   private:
     wxWindow* m_parent;
     ConnectionParams& m_params;
-    InputOutputPanel* m_in_out_panel;
+    conn_edit::InputOutputPanel* m_in_out_panel;
     std::function<void(DataProtocol)> m_on_protocol_change;
     wxStaticText* m_expert_mode_label;
     ExpertModeCheckBox* m_expert_mode_checkbox;
     wxStaticText* m_connection_type_label;
     wxChoice* m_connection_type_choice;
     wxStaticText* m_protocol_label;
-    ProtocolChoice* m_protocol_choice;
+    conn_edit::ProtocolChoice* m_protocol_choice;
     wxStaticText* m_address_label;
     AddressTextCtrl* m_address_textctrl;
     wxStaticText* m_port_label;
-    PortTextCtrl* m_port_textctrl;
+    conn_edit::PortTextCtrl* m_port_textctrl;
     wxStaticText* m_comment_label;
     wxTextCtrl* m_comment_textctrl;
 
@@ -828,27 +790,34 @@ class NetConfigPanelImpl : public NetConfigPanel {
 
     void OnConnectionTypeChange() {
       if (m_params.type != ConnectionType::NETWORK) return;
+      auto p = m_params.data_protocol;
+      if (p == DataProtocol::PROTO_SIGNALK || p == DataProtocol::PROTO_GPSD)
+        m_params.data_protocol = PROTO_NMEA0183;
       int selection = m_connection_type_choice->GetSelection();
       if (selection == wxNOT_FOUND) return;
       std::string view =
           m_connection_type_choice->GetStringSelection().ToStdString();
-      if (view == kTcpDevice || view == kTcpClient || view == kTcpServer)
+      if (view == kTcpDevice || view == kTcpClient || view == kTcpServer) {
         m_params.net_protocol = NetworkProtocol::TCP;
-      else if (view == kSignalkClient || view == kSignalkDevice)
+      } else if (view == kSignalkClient || view == kSignalkDevice) {
         m_params.net_protocol = NetworkProtocol::SIGNALK;
-      else if (view == kGpsdClient || view == kGpsdDevice)
+        m_params.data_protocol = DataProtocol::PROTO_SIGNALK;
+      } else if (view == kGpsdClient || view == kGpsdDevice) {
         m_params.net_protocol = NetworkProtocol::GPSD;
-      else if (view == kUdpReceive || view == kUdpInput || view == kUdpSend ||
-               view == kUdpOutput || view == kMulticastClient ||
-               view == kMulticastServer || view == kUdpInputOutput)
+        m_params.data_protocol = DataProtocol::PROTO_GPSD;
+      } else if (view == kUdpReceive || view == kUdpInput || view == kUdpSend ||
+                 view == kUdpOutput || view == kMulticastClient ||
+                 view == kMulticastServer || view == kUdpInputOutput) {
         m_params.net_protocol = NetworkProtocol::UDP;
-      else
+      } else {
         assert(false && "Cannot handle view");
+      }
       if (view == kTcpServer || view == kUdpReceive || view == kUdpInput ||
           view == kMulticastServer)
         m_params.network_address = "0.0.0.0";
       ConfigureControlsForView(view);
       OnExpertModeChange();
+      m_on_protocol_change(m_params.data_protocol);
     }
 
     /**
@@ -907,11 +876,13 @@ class NetConfigPanelImpl : public NetConfigPanel {
       if (view == kTcpDevice || view == kTcpClient) {
         m_address_label->Show();
         m_address_textctrl->SetClientMode();
-        if (m_port_textctrl->IsPristine()) m_port_textctrl->SetHelp(kPortHelp);
+        if (m_port_textctrl->IsPristine())
+          m_port_textctrl->SetHelp(conn_edit::kPortHelp);
         m_in_out_panel->EnableInput(true);
         m_in_out_panel->EnableOutput(true);
       } else if (view == kUdpReceive || view == kUdpInput ||
                  view == kUdpInputOutput) {
+        using conn_edit::kPortHelp;
         m_address_label->Show(view == kUdpInputOutput);
         if (view != kUdpInputOutput) m_address_textctrl->SetServerMode();
         m_address_textctrl->Show(view == kUdpInputOutput);
@@ -978,10 +949,14 @@ class NetConfigPanelImpl : public NetConfigPanel {
     }
   };  // NetGrid
 
-  class NetGridPanel : public wxPanel, public Reloadable<wxPanel> {
+  class NetGridPanel : public wxPanel, public Reloadable {
   public:
+    /**
+     * @note:on_protocol_change is invoked if connection type (a k a view)
+     * or data protocol (NMEA0183, NMEA2000, SignalK) is updated
+     */
     NetGridPanel(wxWindow* parent, ConnectionParams& params,
-                 InputOutputPanel* in_out_panel,
+                 conn_edit::InputOutputPanel* in_out_panel,
                  std::function<void(DataProtocol)> on_protocol_change)
         : wxPanel(parent),
           m_net_grid(new NetGrid(this, params, in_out_panel,
@@ -990,12 +965,78 @@ class NetConfigPanelImpl : public NetConfigPanel {
       wxWindowBase::Layout();
     }
 
+    ~NetGridPanel() override = default;
+
     bool CheckStatus() { return m_net_grid->CheckStatus(); }
 
     void Reload() override { m_net_grid->Reload(); }
 
   private:
     NetGrid* m_net_grid;
+  };
+
+  class AuthTokenPanel : public wxPanel, public Reloadable {
+  public:
+    AuthTokenPanel(wxWindow* parent, ConnectionParams& params)
+        : wxPanel(parent), m_params(params) {
+      auto hbox = new wxBoxSizer(wxHORIZONTAL);
+      auto flags = wxSizerFlags().Border();
+#if wxCHECK_VERSION(3, 2, 0)
+      flags = flags.CentreVertical();
+#endif
+      hbox->Add(new wxStaticText(this, wxID_ANY, _("Authentication token ")),
+                flags);
+      m_token = new wxTextCtrl(this, wxID_ANY);
+      hbox->Add(m_token, wxSizerFlags().Border());
+      SetSizer(hbox);
+      wxWindow::Layout();
+      Bind(wxEVT_TEXT, [&](wxCommandEvent& e) {
+        m_params.auth_token = m_token->GetValue();
+        e.Skip();
+      });
+    }
+
+    void Reload() override { m_token->SetValue(m_params.auth_token); }
+
+  private:
+    ConnectionParams& m_params;
+    wxTextCtrl* m_token;
+  };
+
+  class AdvancedPanel : public wxPanel {
+  public:
+    AdvancedPanel(wxWindow* parent, ConnectionParams& params)
+        : wxPanel(parent),
+          m_filter_panel(nullptr),
+          m_auth_token_panel(nullptr) {
+      m_filter_panel = conn_edit::FilterConfigPanel::Create(this, params);
+      m_auth_token_panel = new AuthTokenPanel(this, params);
+      auto vbox = new wxBoxSizer(wxVERTICAL);
+      vbox->Add(m_filter_panel);
+      vbox->Add(m_auth_token_panel);
+      SetSizer(vbox);
+      SetProtocol(params.data_protocol);
+    }
+
+    void SetProtocol(DataProtocol protocol) {
+      switch (protocol) {
+        case DataProtocol::PROTO_SIGNALK:
+          m_filter_panel->Hide();
+          m_auth_token_panel->Show();
+          break;
+        case DataProtocol::PROTO_NMEA0183:
+          m_filter_panel->Show();
+          m_auth_token_panel->Hide();
+          break;
+        default:
+          m_filter_panel->Hide();
+          m_auth_token_panel->Hide();
+      }
+    }
+
+  private:
+    conn_edit::FilterConfigPanel* m_filter_panel;
+    AuthTokenPanel* m_auth_token_panel;
   };
 
 public:
@@ -1011,18 +1052,22 @@ public:
 
 protected:
   NetConfigPanelImpl(wxWindow* parent, ConnectionParams& params)
-      : NetConfigPanel(parent), m_params(params), m_grid_panel(nullptr) {
+      : NetConfigPanel(parent),
+        m_params(params),
+        m_grid_panel(nullptr),
+        m_advanced_panel(nullptr) {
     auto flags = wxSizerFlags().Border();
     auto vbox = new wxBoxSizer(wxVERTICAL);
-    auto input_output_panel = InputOutputPanel::Create(this, m_params);
-    m_filter_panel = FilterConfigPanel::Create(this, m_params);
-    m_advanced_panel = new ExpandablePanel(this, m_filter_panel, [&] {
-      GetParent()->Layout();
-      FitInside();
+    auto input_output_panel =
+        conn_edit::InputOutputPanel::Create(this, m_params);
+
+    m_advanced_panel = new AdvancedPanel(this, m_params);
+    m_expand_advanced_panel = new ExpandablePanel(this, m_advanced_panel, [&] {
+      if (auto p = GetParent()) p->Layout();
+      if (auto* scrollwin = conn_edit::FindParentOfType<wxScrolledWindow>(this))
+        scrollwin->FitInside();
     });
-    auto on_proto_change = [&](DataProtocol p) {
-      m_advanced_panel->EnableChild(p == DataProtocol::PROTO_NMEA0183);
-    };
+    auto on_proto_change = [&](DataProtocol p) { OnProtocolChange(p); };
     m_grid_panel =
         new NetGridPanel(this, m_params, input_output_panel, on_proto_change);
     vbox->Add(m_grid_panel, flags.Expand());
@@ -1030,9 +1075,9 @@ protected:
 
     auto hbox = new wxBoxSizer(wxHORIZONTAL);
     hbox->Add(new wxStaticText(this, wxID_ANY, _("Advanced")));
-    hbox->Add(m_advanced_panel);
+    hbox->Add(m_expand_advanced_panel);
     vbox->Add(hbox, flags.Expand());
-    vbox->Add(m_filter_panel, flags.Expand());
+    vbox->Add(m_advanced_panel, flags.Expand());
 
     SetSizer(vbox);
     wxWindow::Layout();
@@ -1042,13 +1087,48 @@ protected:
 private:
   ConnectionParams& m_params;
   NetGridPanel* m_grid_panel;
-  FilterConfigPanel* m_filter_panel;
-  ExpandablePanel* m_advanced_panel;
-};  // NetConfigPanelImpl
+  AdvancedPanel* m_advanced_panel;
+  ExpandablePanel* m_expand_advanced_panel;
+
+  void OnProtocolChange(DataProtocol p) {
+    m_expand_advanced_panel->Collapse();
+    m_advanced_panel->SetProtocol(p);
+    m_expand_advanced_panel->EnableChild(p == DataProtocol::PROTO_NMEA0183 ||
+                                         p == DataProtocol::PROTO_SIGNALK);
+  }
+};
+
+}  // anonymous namespace
+
+namespace conn_edit {
+
+ProtocolChoice* ProtocolChoice::Create(wxWindow* parent,
+                                       ConnectionParams& params,
+                                       std::function<void()> on_change) {
+  return new ProtocolChoiceImpl(parent, params, std::move(on_change));
+}
 
 NetConfigPanel* NetConfigPanel::Create(wxWindow* parent,
                                        ConnectionParams& params) {
-  return new NetConfigPanelImpl(parent, params);
+  return new ::NetConfigPanelImpl(parent, params);
+}
+
+PortTextCtrl* PortTextCtrl::Create(wxWindow* parent, ConnectionParams& params) {
+  return new PortTextCtrlImpl(parent, params);
+}
+
+InputOutputPanel* InputOutputPanel::Create(wxWindow* parent,
+                                           ConnectionParams& params) {
+  return new InputOutputPanelImpl(parent, params);
+}
+
+FilterConfigPanel* FilterConfigPanel::Create(wxWindow* parent,
+                                             ConnectionParams& params) {
+  return new FilterConfigPanelImpl(parent, params);
+}
+
+PortCombo* PortCombo::Create(wxWindow* parent, wxString& port) {
+  return new PortComboImpl(parent, port);
 }
 
 }  // namespace conn_edit
