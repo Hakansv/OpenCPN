@@ -452,7 +452,7 @@ void DashboardInstrument_GPS::DrawForeground(wxGCDC* dc) {
       const wxString sizingtxt =
           listLabel.Length() > sysNo[2].Length() ? listLabel : sysNo[2];
       wxSize size = GetClientSize(), txtsize = sdc.GetTextExtent(sizingtxt);
-      dc->DrawText(availSystem, size.x - (txtsize.x - 1), m_ref_dim * 3 / 2);
+      dc->DrawText(availSystem, size.x - (txtsize.x - 1), m_ref_dim);
     }
   }
 }
