@@ -843,8 +843,8 @@ class NetConfigPanelImpl : public conn_edit::NetConfigPanel {
         for (const auto& choice : kBasicNetViews)
           m_connection_type_choice->Append(choice);
         m_connection_type_label->SetLabel(_("Connect to"));
-        if (m_comment_label) m_comment_label->Hide();
-        if (m_comment_textctrl) m_comment_textctrl->Hide();
+        if (m_comment_label) m_comment_label->Show();  // Hakan
+        if (m_comment_textctrl) m_comment_textctrl->Show();
       }
       m_connection_type_choice->SetSelection(view);
       auto view_str =
