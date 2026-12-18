@@ -112,7 +112,7 @@ wxString FilterSentenceDlg::GetBoxLabel() const {
 
 void FilterSentenceDlg::Populate(const wxArrayString& list) {
   if (m_dir == FILTER_OUTPUT) {
-    // wxString s; For what?
+    wxString s;
     m_sentences.Add(g_TalkerIdText + wxString("RMB"));
     m_sentences.Add(g_TalkerIdText + wxString("RMC"));
     m_sentences.Add(g_TalkerIdText + wxString("APB"));
@@ -130,8 +130,7 @@ void FilterSentenceDlg::Populate(const wxArrayString& list) {
   wxArrayString new_strings;
   if (list.Count() == 0) {
     for (size_t i = 0; i < m_sentences_clb->GetCount(); ++i)
-      m_sentences_clb->Check(
-          i, false);  // No checks, instead of m_type == WHITELIST
+      m_sentences_clb->Check(i, m_type == WHITELIST);
   } else {
     for (size_t i = 0; i < list.Count(); ++i) {
       int item = m_sentences_clb->FindString(list[i]);

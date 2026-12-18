@@ -445,14 +445,12 @@ class FilterConfigPanelImpl : public conn_edit::FilterConfigPanel {
   /** Accept/ignore buttons and  filtered sentences container. */
   class Filterbox : public wxStaticBoxSizer {
   public:
-    // Filterbox constructor
-    Filterbox(wxWindow* parent, FilterDirection dir, ListType& type,
-              wxArrayString& list, const std::string& label)
+    Filterbox(wxWindow* parent, ListType& type, wxArrayString& list,
+              const std::string& label)
         : wxStaticBoxSizer(wxVERTICAL, parent, label),
           m_parent(parent),
           m_type(type),
-          m_list(list),
-          m_dir(dir) {
+          m_list(list) {
       auto radio_btn_box = new wxBoxSizer(wxHORIZONTAL);
       m_accept_btn =
           new wxRadioButton(parent, wxID_ANY, _("Accept only sentences"),
@@ -499,7 +497,6 @@ class FilterConfigPanelImpl : public conn_edit::FilterConfigPanel {
     wxWindow* m_parent;
     ListType& m_type;
     wxArrayString& m_list;
-    FilterDirection m_dir;
     wxRadioButton* m_accept_btn;
     wxRadioButton* m_ignore_btn;
     wxStaticText* m_sentences_text;
@@ -517,7 +514,7 @@ class FilterConfigPanelImpl : public conn_edit::FilterConfigPanel {
         m_sentences_text->SetLabel("");
       const wxArrayString list =
           wxStringTokenize(m_sentences_text->GetLabel(), ",");
-      FilterSentenceDlg dlg(m_parent, m_dir, m_type, list);
+      FilterSentenceDlg dlg(m_parent, FILTER_INPUT, m_type, list);
       if (dlg.ShowModal() != wxID_OK) return;
 
       std::string text = dlg.GetSentences().ToStdString();
@@ -540,11 +537,11 @@ protected:
     auto* vbox = new wxBoxSizer(wxVERTICAL);
     auto flags = wxSizerFlags().Border();
     m_input_filter =
-        new Filterbox(this, FILTER_INPUT, m_params.input_sentence_list_type,
+        new Filterbox(this, m_params.input_sentence_list_type,
                       m_params.input_sentence_list, _("Input filtering"));
     vbox->Add(m_input_filter, flags);
     m_output_filter =
-        new Filterbox(this, FILTER_OUTPUT, m_params.output_sentence_list_type,
+        new Filterbox(this, m_params.output_sentence_list_type,
                       m_params.output_sentence_list, _("Output filtering"));
     vbox->Add(m_output_filter, flags);
     SetSizer(vbox);
